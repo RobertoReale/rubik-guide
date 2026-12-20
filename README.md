@@ -1,172 +1,163 @@
-# Cubo di Rubik: una guida verificata al metodo a strati
+# Rubik's Cube: a verified guide to the layer by layer method
 
-*[English version](README.en.md)*
+*[Versione italiana](README.it.md)*
 
-Una guida per principianti al cubo di Rubik 3×3 (metodo a strati) in **italiano** e **inglese**. I disegni non sono fatti a mano: li calcola un simulatore del cubo scritto in Python, e ogni frase della guida che descrive un fatto ("bianco a destra: 1 Sexy Move", "l'algoritmo tiene fermo l'angolo davanti a sinistra"…) è un test automatico.
+A beginner's guide to the 3×3 Rubik's Cube (layer by layer method) in **English** and **Italian**. The drawings are not made by hand: they are computed by a cube simulator written in Python, and every sentence of the guide that states a fact ("white on the right: 1 Sexy Move", "the algorithm keeps the front-left corner in place"…) is an automated check.
 
-📄 **PDF pronti:** [`output/Cubo di Rubik - Metodo a strati - Roberto Reale.pdf`](output/) · [`output/Rubiks Cube - Layer by layer method - Roberto Reale.pdf`](output/)
+📄 **Ready-made PDFs:** [`output/Rubiks Cube - Layer by layer method - Roberto Reale.pdf`](output/) · [`output/Cubo di Rubik - Metodo a strati - Roberto Reale.pdf`](output/)
 
-![Anteprima della guida](docs/img/anteprima-it.png)
-
----
-
-## Da dove è nato
-
-Qualche tempo fa avevo scritto a mano i miei appunti sul metodo a strati ([`docs/appunti-originali.pdf`](docs/appunti-originali.pdf)). Quando li ho riletti con calma ho trovato degli errori, e alcuni erano proprio di quelli che bloccano chi segue la guida:
-
-| Pagina degli appunti | Errore | Correzione |
-|---|---|---|
-| 2 | Sexy Move scritta `R U R' U` | `R U R' U'` |
-| 8 | L'angolo "giusto" è disegnato **dietro** a sinistra | L'algoritmo `R U' L' U R' U' L U` tiene fermo l'angolo **davanti** a sinistra |
-| 8 | Il disegno del risultato sembra uno scambio di due angoli | Gli altri **tre** angoli ruotano tra loro |
-| 7 e 9 | "Mettili dietro e a destra" / "davanti a sinistra" | Si gira **tutto il cubo**, non lo strato U: con U i pezzi non sarebbero più allineati ai centri |
-
-Il problema di fondo era che sia i disegni sia il testo erano fatti a mano, e quindi nulla li controllava. Così ho deciso di rifare la guida come un piccolo progetto software:
-
-1. un **modello del cubo** che esegue le mosse;
-2. ogni **disegno generato** dallo stato del modello;
-3. ogni **affermazione** della guida trasformata in un controllo eseguito su centinaia di cubi casuali;
-4. una **verifica indipendente** con una libreria esterna, per non far controllare il codice solo da se stesso.
+![Preview of the guide](docs/img/preview-en.png)
 
 ---
 
-## Come funziona, passo per passo
+## Where it comes from
 
-### 1. Il modello del cubo (`src/rubikguide/cube.py`)
+Some time ago I wrote my own handwritten notes on the layer by layer method ([`docs/appunti-originali.pdf`](docs/appunti-originali.pdf), in Italian). With text and drawings made by hand, though, nothing guarantees that they agree with each other: an arrow pointing the wrong way or a piece drawn in the wrong place is easy to miss, and it blocks whoever follows the guide. So I decided to rebuild the guide as a small software project:
 
-Ho scelto di non modellare i "cubetti" ma i **54 adesivi**. Ogni adesivo è identificato da:
+1. a **cube model** that executes moves;
+2. every **drawing generated** from the model's state;
+3. every **claim** of the guide turned into a check run on hundreds of random cubes;
+4. an **independent verification** with an external library, so that the code is not only checking itself.
 
-- la posizione del cubetto, `p = (x, y, z)` con coordinate in `{-1, 0, 1}` (x verso destra, y verso l'alto, z verso chi guarda);
-- la normale della faccia su cui sta, `n`, per esempio `(0, 0, 1)` per la faccia davanti.
+---
 
-Lo stato del cubo è una tupla di 54 lettere (`U`, `D`, `F`, `B`, `R`, `L`): il colore di ogni adesivo, chiamato come la faccia a cui appartiene nel cubo risolto.
+## How it works, step by step
 
-Una mossa è una **rotazione di 90°** degli adesivi di uno strato. Per `R` prendo gli adesivi con `x = 1` e applico la matrice di rotazione intorno all'asse x sia alla posizione che alla normale:
+### 1. The cube model (`src/rubikguide/cube.py`)
+
+I chose to model the **54 stickers** rather than the 26 cubies. Each sticker is identified by:
+
+- the position of its cubie, `p = (x, y, z)` with coordinates in `{-1, 0, 1}` (x to the right, y up, z towards the viewer);
+- the normal of the face it lies on, `n`, for example `(0, 0, 1)` for the front face.
+
+The state of the cube is a tuple of 54 letters (`U`, `D`, `F`, `B`, `R`, `L`): the colour of each sticker, named after the face it belongs to on the solved cube.
+
+A move is a **90° rotation** of the stickers of one layer. For `R` I take the stickers with `x = 1` and apply the rotation matrix around the x axis to both position and normal:
 
 ```
 p' = M·p      n' = M·n
 ```
 
-"Orario guardando la faccia" significa rotazione negativa intorno alla normale uscente: `R` è −90° attorno a +x, `L` è −90° attorno a −x (cioè +90° attorno a +x), e così via. Le rotazioni di tutto il cubo (`x`, `y`, `z`) sono la stessa cosa applicata a tutti gli adesivi.
+"Clockwise looking at the face" means a negative rotation around the outward normal: `R` is −90° around +x, `L` is −90° around −x (i.e. +90° around +x), and so on. Whole-cube rotations (`x`, `y`, `z`) are the same thing applied to every sticker.
 
-Per non ricalcolare le matrici ogni volta, all'avvio ogni mossa viene convertita una volta sola in una **permutazione** di 54 indici: applicare una mossa diventa `nuovo[i] = vecchio[perm[i]]`. `R'` è `R` ripetuta 3 volte, `R2` due volte.
+To avoid recomputing matrices, each move is converted once, at start-up, into a **permutation** of 54 indices: applying a move becomes `new[i] = old[perm[i]]`. `R'` is `R` three times, `R2` twice.
 
-### 2. Le frecce si ricavano dal modello
+### 2. Arrows come from the model
 
-Le frecce dei riquadri delle mosse (R su, L giù, U a sinistra…) non le ho scritte io: `arrow_direction()` applica la mossa a un cubo con gli adesivi numerati e guarda dove finisce un adesivo della faccia davanti. Così è impossibile disegnare una freccia nel verso sbagliato, che era proprio uno dei rischi dei disegni a mano.
+The arrows in the move boxes (R up, L down, U left…) are not written by hand: `arrow_direction()` applies the move to a cube with numbered stickers and looks at where a sticker of the front face ends up. An arrow simply cannot point the wrong way, which is exactly one of the risks of hand-made drawings.
 
-### 3. Le procedure della guida diventano codice (`src/rubikguide/examples.py`)
+### 3. The guide's procedures become code (`src/rubikguide/examples.py`)
 
-Ogni passo della guida è scritto due volte: una in italiano per chi legge e una in Python, **seguendo alla lettera il testo**. Per esempio, il passo 5 nel codice fa esattamente quello che dice la guida: gira U finché due spigoli vicini sono allineati, gira tutto il cubo finché sono dietro e a destra, poi esegue l'algoritmo.
+Each step of the guide is written twice: once in plain language for the reader and once in Python, **following the text literally**. For example, step 5 in code does exactly what the guide says: turn U until two neighbouring edges are aligned, turn the whole cube until they are back and right, then run the algorithm.
 
-Per i controlli genero cubi casuali con i primi due strati risolti (combinazioni casuali di algoritmi che toccano solo l'ultimo strato) e verifico che la procedura arrivi sempre in fondo. I controlli sono 35, per esempio:
+For the checks I generate random cubes with the first two layers solved (random combinations of algorithms that only touch the last layer) and verify that the procedure always gets to the end. There are 35 checks, for example:
 
-- con il bianco a destra/sopra/davanti servono esattamente 1/3/5 Sexy Move;
-- per la croce gialla: punto → L davanti-destra; L dietro-sinistra → linea orizzontale; linea orizzontale → croce; linea verticale → di nuovo punto;
-- `R U R' U R U2 R' U` lascia fermi gli spigoli dietro e destra e scambia davanti e sinistra;
-- con gli spigoli a posto, gli angoli al posto giusto sono sempre 0, 1 o 4 (mai 2);
-- nell'ultimo passo ogni angolo richiede 2 o 4 Sexy Move.
+- with white on the right / on top / in front, exactly 1 / 3 / 5 Sexy Moves are needed;
+- yellow cross: dot → L front-right; L back-left → horizontal line; horizontal line → cross; vertical line → back to the dot;
+- `R U R' U R U2 R' U` keeps the back and right edges and swaps front and left;
+- with the edges in place, the corners in their place are always 0, 1 or 4 (never 2);
+- in the last step every corner takes 2 or 4 Sexy Moves.
 
-Se un controllo fallisce, `build()` solleva un'eccezione e il PDF **non viene generato**.
+If a check fails, `build()` raises an exception and the PDF is **not generated**.
 
-Durante questo lavoro il codice mi ha fatto trovare anche un'ambiguità che nemmeno rileggendo avevo notato: nella "margherita" avevo scritto "prendi il petalo davanti e gira U finché combacia", ma girando U quel petalo si sposta. La frase corretta, verificata, è "gira U finché **il petalo che si trova davanti** ha il colore uguale al centro".
+The code also caught an ambiguity that I had not noticed when re-reading: in the "daisy" I had written "take the front petal and turn U until it matches", but turning U moves that petal away. The correct, verified sentence is "turn U until **the petal that is in front** matches the centre".
 
-### 4. Gli stati di esempio
+### 4. Example states
 
-Ogni disegno "prima → algoritmo → dopo" parte da uno stato reale. Il modo più semplice per costruirlo è **andare all'indietro**: parto dal cubo risolto e applico l'**inverso** dell'algoritmo. Così so per certo che l'algoritmo riporta al risultato disegnato.
+Every "before → algorithm → after" drawing starts from a real state. The simplest way to build one is to **go backwards**: start from the solved cube and apply the **inverse** of the algorithm. This guarantees that the algorithm leads to the drawn result.
 
-Per il caso degli "spigoli opposti" serviva uno stato con una proprietà precisa (solo davanti e dietro allineati, e nessun giro di U che dia due spigoli vicini): lo trovo con una **ricerca in ampiezza (BFS)** sugli stati raggiungibili con `U`, `U'` e l'algoritmo degli spigoli.
+For the "opposite edges" case I needed a state with a precise property (only front and back aligned, and no U turn giving two neighbouring edges): I find it with a **breadth-first search (BFS)** over the states reachable with `U`, `U'` and the edge algorithm.
 
-### 5. I disegni SVG (`src/rubikguide/svg.py`)
+### 5. SVG drawings (`src/rubikguide/svg.py`)
 
-- **Vista 3D:** proiezione ortografica. Dalla direzione di vista `v` calcolo due vettori dello schermo (`destra = asse_y × v`, `su = v × destra`) e proietto il centro e i vertici di ogni adesivo visibile (quelli con `n·v > 0`). Con lo stesso codice ottengo il cubo visto da sopra-destra, da sopra-sinistra o **da sotto** (per l'ultimo passo, quando il giallo è in basso).
-- **Vista dall'alto:** la faccia gialla con delle strisce che mostrano i colori laterali. Convenzione fissa: il lato in basso del disegno è sempre DAVANTI.
-- I pezzi che in quel passo non contano sono disegnati in grigio, e il pezzo di cui si parla ha un contorno viola.
+- **3D view:** orthographic projection. From the viewing direction `v` I compute two screen vectors (`right = y_axis × v`, `up = v × right`) and project the centre and corners of each visible sticker (those with `n·v > 0`). The same code draws the cube seen from top-right, top-left or **from below** (for the last step, when yellow is at the bottom).
+- **Top view:** the yellow face with strips showing the side colours. Fixed convention: the bottom edge of the drawing is always the FRONT.
+- Pieces that do not matter in a step are drawn in grey; the piece being discussed has a purple outline.
 
-Ogni disegno ha un attributo `data-fig` con un nome, così i test possono ritrovarlo nel documento finale.
+Every drawing has a `data-fig` attribute with a name, so the tests can find it in the final document.
 
-### 6. Impaginazione e PDF (`layout.py`, `i18n/`, `pdf.py`)
+### 6. Layout and PDF (`layout.py`, `i18n/`, `pdf.py`)
 
-Le pagine sono HTML con CSS per la stampa A4 (`@page`, una pagina per passo). Tutti i testi stanno in `i18n/it.py` e `i18n/en.py`: le due versioni hanno esattamente gli stessi disegni, cambia solo il testo. Il PDF lo crea Chrome/Chromium in modalità headless; poi `pypdf` sostituisce i metadati del browser (date, programma di creazione) con solo titolo e autore.
+The pages are HTML with print CSS for A4 (`@page`, one page per step). All texts live in `i18n/en.py` and `i18n/it.py`: both versions have exactly the same drawings, only the text changes. The PDF is printed by headless Chrome/Chromium; then `pypdf` replaces the browser's metadata (dates, producer) with title and author only.
 
-### 7. Verifica indipendente (`tests/`)
+### 7. Independent verification (`tests/`)
 
-Un modello che controlla solo se stesso potrebbe avere un errore di convenzione ovunque, e nessuno se ne accorgerebbe. Per questo i test usano **[pycuber](https://github.com/adrianliaw/PyCuber)**, una libreria esterna:
+A model that only checks itself could carry a convention error everywhere without anyone noticing. That is why the tests use **[pycuber](https://github.com/adrianliaw/PyCuber)**, an external library:
 
-- `test_cube.py`: 500 sequenze casuali di mosse (comprese le rotazioni x, y, z) danno lo stesso cubo, adesivo per adesivo, nel mio modello e in pycuber;
-- `test_drawings.py`: genera la guida, **legge ogni disegno dall'HTML** (colore di ogni adesivo, ricavato dalle coordinate dei poligoni) e lo confronta con lo stato calcolato da pycuber. Per ogni sequenza "prima → mosse → dopo" applica con pycuber le mosse scritte sulla freccia e controlla che il disegno successivo corrisponda. Controlla anche le frecce dei riquadri e quelle del ciclo degli angoli;
-- `test_guide_claims.py`: esegue tutti i 35 controlli e verifica che ognuno abbia il suo testo in entrambe le lingue.
+- `test_cube.py`: 500 random move sequences (including x, y, z rotations) give the same cube, sticker by sticker, in my model and in pycuber;
+- `test_drawings.py`: generates the guide, **reads every drawing back from the HTML** (the colour of every sticker, recovered from the polygon coordinates) and compares it with the state computed by pycuber. For every "before → moves → after" sequence it applies with pycuber the moves written on the arrow and checks that the next drawing matches. It also checks the move-box arrows and the arrows of the corner cycle, and makes sure that no drawing escapes verification;
+- `test_guide_claims.py`: runs all 35 checks and verifies that each one has its text in both languages.
 
-Ho anche controllato che i test non passino "a vuoto": cambiando il colore di **un solo** adesivo in un disegno, o il verso di una freccia, i test falliscono.
+I also made sure the tests do not pass "by accident": changing the colour of **one single** sticker in a drawing, or the direction of one arrow, makes them fail.
 
-### 8. Cubi impossibili (pagina "Se il cubo non si risolve")
+### 8. Impossible cubes (the "If the cube cannot be solved" page)
 
-Confrontando la mia guida con altre guide online mancava una cosa: cosa fare quando il cubo è stato smontato e rimontato male. Qui entra in gioco un po' di teoria dei gruppi. Con le sole mosse legali:
+Comparing my guide with other guides online, one thing was missing: what to do when the cube was taken apart and reassembled wrongly. This is where a bit of group theory comes in. With legal moves only:
 
-- il numero di spigoli capovolti è sempre **pari**;
-- la somma delle torsioni degli angoli è un multiplo di **3**;
-- la permutazione dei pezzi è sempre **pari** (non si possono scambiare solo due pezzi).
+- the number of flipped edges is always **even**;
+- the sum of the corner twists is a multiple of **3**;
+- the permutation of the pieces is always **even** (you cannot swap just two pieces).
 
-Ho creato questi stati impossibili modificando direttamente gli adesivi (`flip_edge`, `twist_corner`, `swap_pieces`) e ho fatto eseguire al simulatore la guida, per vedere **dove** si blocca. Così la pagina può dire al lettore cosa vedrà:
+I created these impossible states by editing stickers directly (`flip_edge`, `twist_corner`, `swap_pieces`) and let the simulator run the guide on them, to see **where** it gets stuck. That way the page can tell the reader what they will see:
 
-| Problema | Sintomo |
+| Problem | Symptom |
 |---|---|
-| uno spigolo capovolto | al passo 4 restano 1 o 3 spigoli gialli sopra, la croce non arriva mai |
-| due pezzi scambiati | al passo 6 gli angoli giusti sono sempre 0 o 2, mai 1 |
-| un angolo girato | al passo 7 il giallo è tutto sotto, ma gli strati di sopra restano in disordine |
+| one flipped edge | in step 4 there are 1 or 3 yellow edges on top, the cross never comes |
+| two swapped pieces | in step 6 the corners in place are always 0 or 2, never 1 |
+| one twisted corner | in step 7 all yellow is down, but the upper layers stay scrambled |
 
 ---
 
-## Come si usa
+## Usage
 
-Serve Python 3.10+ e, per il PDF, Google Chrome o Chromium.
+Python 3.10+ and, for the PDF, Google Chrome or Chromium.
 
 ```bash
 pip install -r requirements-dev.txt
 
-# genera le due guide (HTML + PDF) nella cartella output/
+# both guides (HTML + PDF) into output/
 PYTHONPATH=src python -m rubikguide
 
-# solo una lingua, con un altro nome (e una data, facoltativa) in copertina
-PYTHONPATH=src python -m rubikguide --lang en --author "Mario Rossi" --date "2026"
+# one language only, another name (and an optional date) on the cover
+PYTHONPATH=src python -m rubikguide --lang en --author "Jane Doe" --date "2026"
 
-# test
+# tests
 python -m pytest -q
 ```
 
-Con `make`: `make install`, `make pdf`, `make test`. Se Chrome non viene trovato, si può indicare il percorso con la variabile d'ambiente `CHROME`.
+With `make`: `make install`, `make pdf`, `make test`. If Chrome is not found, set its path in the `CHROME` environment variable.
 
-## Struttura
+## Structure
 
 ```
 src/rubikguide/
-  cube.py        modello a 54 adesivi, mosse, rotazioni, query sullo stato
-  examples.py    procedure della guida in codice, stati di esempio, 35 controlli
-  svg.py         disegni: vista 3D, vista dall'alto, riquadri delle mosse
-  layout.py      pagine HTML A4
-  i18n/it.py     testi in italiano
-  i18n/en.py     testi in inglese
-  pdf.py         HTML -> PDF con Chrome headless
-  __main__.py    riga di comando
-tests/           verifica indipendente con pycuber
-docs/            appunti originali e immagini
-output/          PDF generati
+  cube.py        54-sticker model, moves, rotations, state queries
+  examples.py    the guide's procedures as code, example states, 35 checks
+  svg.py         drawings: 3D view, top view, move boxes
+  layout.py      A4 HTML pages
+  i18n/en.py     English texts
+  i18n/it.py     Italian texts
+  pdf.py         HTML -> PDF with headless Chrome
+  __main__.py    command line
+tests/           independent verification with pycuber
+docs/            original notes and images
+output/          generated PDFs
 ```
 
-## Numeri
+## Numbers
 
-- 11 pagine per lingua, ~100 disegni generati
-- 35 controlli interni, ciascuno su centinaia di cubi casuali
-- 24 test con pycuber (i test dei disegni girano su entrambe le lingue); un test controlla che nessun disegno resti senza verifica
-- Generazione completa: pochi secondi
+- 11 pages per language, ~100 generated drawings
+- 35 internal checks, each on hundreds of random cubes
+- 24 tests with pycuber (the drawing tests run on both languages); one test ensures no drawing is left unchecked
+- Full generation: a few seconds
 
-## Idee per il futuro
+## Ideas for the future
 
-- versione interattiva nel browser (gli stessi SVG, animati mossa per mossa);
-- un secondo metodo (CFOP a 4 passi per l'ultimo strato) usando lo stesso motore;
-- schemi di colori personalizzabili.
+- an interactive version in the browser (the same SVGs, animated move by move);
+- a second method (4-look last layer of CFOP) on the same engine;
+- custom colour schemes.
 
-## Licenza
+## License
 
-Codice e guida sono rilasciati con licenza MIT (vedi [`LICENSE`](LICENSE)).
-Rubik's Cube® è un marchio registrato di Spin Master Toys UK Limited; questo progetto non è affiliato al marchio.
+Code and guide are released under the MIT license (see [`LICENSE`](LICENSE)).
+Rubik's Cube® is a registered trademark of Spin Master Toys UK Limited; this project is not affiliated with it.
